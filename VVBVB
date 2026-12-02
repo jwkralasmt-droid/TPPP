@@ -1,0 +1,61 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:        # يتيح تشغيله يدوياً من تبويب Actions
+
+permissions:
+  contents: write           # لازم لنشر الـ APK في صفحة Releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Android project files
+        run: |
+          flutter create --org com.joker --project-name joker_capital --platforms android .
+          rm -f test/widget_test.dart
+
+      - name: Patch Android config (permissions, package name, minSdk, Firebase)
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: python3 tools/patch_android.py "${MAPS_API_KEY:-YOUR_GOOGLE_MAPS_API_KEY}"
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk joker-capital.apk
+
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: joker-capital-apk
+          path: joker-capital.apk
+
+      - name: Publish APK to Releases (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: جوكر العاصمة - بناء رقم ${{ github.run_number }}
+          files: joker-capital.apk
